@@ -1,0 +1,152 @@
+# Jenkins Configuration as Code (JCasC)
+jenkins:
+  systemMessage: "Jenkins configurado automáticamente con JCasC - Sistema de Monitoreo"
+  
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "admin123"
+          name: "Administrator"
+  
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  
+  # Configuración de nodos/agentes
+  nodes:
+    - permanent:
+        name: "agent-1"
+        remoteFS: "/home/jenkins/agent"
+        launcher:
+          jnlp:
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: "remoting"
+        numExecutors: 2
+        labelString: "docker linux agent-1"
+        nodeProperties:
+          - envVars:
+              env:
+                - key: "NODE_NAME"
+                  value: "agent-1"
+    
+    - permanent:
+        name: "agent-2"
+        remoteFS: "/home/jenkins/agent"
+        launcher:
+          jnlp:
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: "remoting"
+        numExecutors: 2
+        labelString: "docker linux agent-2"
+        nodeProperties:
+          - envVars:
+              env:
+                - key: "NODE_NAME"
+                  value: "agent-2"
+    
+    - permanent:
+        name: "agent-3"
+        remoteFS: "/home/jenkins/agent"
+        launcher:
+          jnlp:
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: "remoting"
+        numExecutors: 2
+        labelString: "docker linux agent-3"
+        nodeProperties:
+          - envVars:
+              env:
+                - key: "NODE_NAME"
+                  value: "agent-3"
+
+  # Configuración de seguridad
+  remotingSecurity:
+    enabled: true
+
+# Configuración de credenciales
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: "agent-secret"
+              secret: "your-secret-key-here"
+              description: "Secret para conectar agentes"
+
+# Configuración de herramientas
+tool:
+  git:
+    installations:
+      - name: "Default"
+        home: "git"
+
+# Configuración de Jobs DSL
+jobs:
+  - script: |
+      folder('monitoring-jobs') {
+        displayName('Monitoring Jobs')
+        description('Jobs de ejemplo para monitoreo')
+      }
+      
+      pipelineJob('monitoring-jobs/health-check') {
+        description('Job de ejemplo para health check')
+        definition {
+          cps {
+            script('''
+              pipeline {
+                agent { label 'docker' }
+                stages {
+                  stage('Health Check') {
+                    steps {
+                      echo "Ejecutando health check en ${env.NODE_NAME}"
+                      sh 'echo "Health check OK"'
+                      sh 'date'
+                      sh 'hostname'
+                    }
+                  }
+                }
+              }
+            '''.stripIndent())
+            sandbox()
+          }
+        }
+      }
+      
+      pipelineJob('monitoring-jobs/load-test') {
+        description('Job de ejemplo para generar carga')
+        definition {
+          cps {
+            script('''
+              pipeline {
+                agent { label 'docker' }
+                stages {
+                  stage('Generate Load') {
+                    steps {
+                      echo "Generando carga en ${env.NODE_NAME}"
+                      sh 'for i in {1..10}; do echo "Iteración $i"; sleep 1; done'
+                    }
+                  }
+                }
+              }
+            '''.stripIndent())
+            sandbox()
+          }
+        }
+      }
+
+# Configuración de OpenTelemetry
+unclassified:
+  openTelemetry:
+    endpoint: "http://otel-collector:4317"
+    exporterType: "otlp"
+    serviceName: "jenkins"
+    serviceNamespace: "monitoring"

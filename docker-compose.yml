@@ -1,0 +1,247 @@
+version: '3.8'
+
+networks:
+  jenkins-net:
+    driver: bridge
+  monitoring-net:
+    driver: bridge
+
+volumes:
+  jenkins-data:
+  grafana-data:
+  victoriametrics-data:
+  loki-data:
+  tempo-data:
+
+services:
+  # ============================================
+  # JENKINS AGENTS (Levantar primero)
+  # ============================================
+  jenkins-agent-1:
+    build:
+      context: ./nodes/agent1
+      dockerfile: Dockerfile
+    container_name: jenkins-agent-1
+    hostname: jenkins-agent-1
+    environment:
+      - JENKINS_URL=http://jenkins-master:8080
+      - JENKINS_AGENT_NAME=agent-1
+      - JENKINS_AGENT_WORKDIR=/home/jenkins/agent
+    networks:
+      - jenkins-net
+      - monitoring-net
+    profiles:
+      - nodes
+      - all
+    restart: unless-stopped
+
+  jenkins-agent-2:
+    build:
+      context: ./nodes/agent2
+      dockerfile: Dockerfile
+    container_name: jenkins-agent-2
+    hostname: jenkins-agent-2
+    environment:
+      - JENKINS_URL=http://jenkins-master:8080
+      - JENKINS_AGENT_NAME=agent-2
+      - JENKINS_AGENT_WORKDIR=/home/jenkins/agent
+    networks:
+      - jenkins-net
+      - monitoring-net
+    profiles:
+      - nodes
+      - all
+    restart: unless-stopped
+
+  jenkins-agent-3:
+    build:
+      context: ./nodes/agent3
+      dockerfile: Dockerfile
+    container_name: jenkins-agent-3
+    hostname: jenkins-agent-3
+    environment:
+      - JENKINS_URL=http://jenkins-master:8080
+      - JENKINS_AGENT_NAME=agent-3
+      - JENKINS_AGENT_WORKDIR=/home/jenkins/agent
+    networks:
+      - jenkins-net
+      - monitoring-net
+    profiles:
+      - nodes
+      - all
+    restart: unless-stopped
+
+  # ============================================
+  # JENKINS MASTER
+  # ============================================
+  jenkins-master:
+    build:
+      context: ./base/jenkins
+      dockerfile: Dockerfile
+    container_name: jenkins-master
+    hostname: jenkins-master
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    environment:
+      - JAVA_OPTS=-Djenkins.install.runSetupWizard=false
+      - CASC_JENKINS_CONFIG=/var/jenkins_home/casc_configs
+    volumes:
+      - jenkins-data:/var/jenkins_home
+      - ./base/jenkins/casc_configs:/var/jenkins_home/casc_configs:ro
+      - ./base/jenkins/jobs:/var/jenkins_home/jobs:ro
+    networks:
+      - jenkins-net
+      - monitoring-net
+    profiles:
+      - base
+      - all
+    depends_on:
+      - jenkins-agent-1
+      - jenkins-agent-2
+      - jenkins-agent-3
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/login || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  # ============================================
+  # GRAFANA
+  # ============================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    hostname: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_INSTALL_PLUGINS=grafana-clock-panel
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./base/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./base/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+    networks:
+      - monitoring-net
+    profiles:
+      - base
+      - all
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # ============================================
+  # OPENTELEMETRY COLLECTOR
+  # ============================================
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    hostname: otel-collector
+    command: ["--config=/etc/otel-collector-config.yml"]
+    volumes:
+      - ./monitoring/otel-collector/otel-collector-config.yml:/etc/otel-collector-config.yml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC receiver
+      - "4318:4318"   # OTLP HTTP receiver
+      - "8888:8888"   # Prometheus metrics exposed by the collector
+      - "8889:8889"   # Prometheus exporter metrics
+      - "13133:13133" # health_check extension
+    networks:
+      - monitoring-net
+      - jenkins-net
+    profiles:
+      - monitoring
+      - all
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:13133/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # ============================================
+  # VICTORIAMETRICS (Métricas)
+  # ============================================
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    container_name: victoriametrics
+    hostname: victoriametrics
+    ports:
+      - "8428:8428"
+    command:
+      - "--storageDataPath=/storage"
+      - "--httpListenAddr=:8428"
+      - "--retentionPeriod=12"
+    volumes:
+      - victoriametrics-data:/storage
+    networks:
+      - monitoring-net
+    profiles:
+      - monitoring
+      - all
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8428/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # ============================================
+  # LOKI (Logs)
+  # ============================================
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    hostname: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring-net
+    profiles:
+      - monitoring
+      - all
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3100/ready || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # ============================================
+  # TEMPO (Traces)
+  # ============================================
+  tempo:
+    image: grafana/tempo:latest
+    container_name: tempo
+    hostname: tempo
+    ports:
+      - "3200:3200"   # Tempo HTTP
+      - "4317"        # OTLP gRPC
+      - "4318"        # OTLP HTTP
+    command: [ "-config.file=/etc/tempo/tempo-config.yml" ]
+    volumes:
+      - ./monitoring/tempo/tempo-config.yml:/etc/tempo/tempo-config.yml:ro
+      - tempo-data:/tmp/tempo
+    networks:
+      - monitoring-net
+    profiles:
+      - monitoring
+      - all
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3200/ready || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped

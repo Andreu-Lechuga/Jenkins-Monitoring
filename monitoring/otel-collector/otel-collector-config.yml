@@ -1,0 +1,104 @@
+# OpenTelemetry Collector Configuration
+receivers:
+  # Recibe métricas, logs y traces via OTLP
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  
+  # Recibe métricas de Prometheus
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: 'otel-collector'
+          scrape_interval: 30s
+          static_configs:
+            - targets: ['localhost:8888']
+        
+        - job_name: 'jenkins'
+          scrape_interval: 30s
+          metrics_path: '/prometheus'
+          static_configs:
+            - targets: ['jenkins-master:8080']
+        
+        - job_name: 'victoriametrics'
+          scrape_interval: 30s
+          static_configs:
+            - targets: ['victoriametrics:8428']
+
+processors:
+  # Procesa datos por lotes para mejor rendimiento
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+  
+  # Añade atributos de recursos
+  resource:
+    attributes:
+      - key: service.namespace
+        value: jenkins-monitoring
+        action: insert
+  
+  # Limita memoria
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+
+exporters:
+  # Exporta métricas a VictoriaMetrics
+  prometheusremotewrite:
+    endpoint: http://victoriametrics:8428/api/v1/write
+    tls:
+      insecure: true
+  
+  # Exporta logs a Loki
+  loki:
+    endpoint: http://loki:3100/loki/api/v1/push
+    tls:
+      insecure: true
+  
+  # Exporta traces a Tempo
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  
+  # Logging para debug
+  logging:
+    loglevel: info
+
+extensions:
+  # Health check endpoint
+  health_check:
+    endpoint: 0.0.0.0:13133
+  
+  # Prometheus metrics sobre el collector
+  pprof:
+    endpoint: 0.0.0.0:1777
+  
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+service:
+  extensions: [health_check, pprof, zpages]
+  
+  pipelines:
+    # Pipeline de métricas
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, batch, resource]
+      exporters: [prometheusremotewrite, logging]
+    
+    # Pipeline de logs
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [loki, logging]
+    
+    # Pipeline de traces
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [otlp/tempo, logging]

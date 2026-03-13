@@ -1,0 +1,30 @@
+# Archivos de entorno
+.env.local
+.env.*.local
+
+# Datos de volúmenes de Docker
+volumes/
+data/
+
+# Logs
+*.log
+logs/
+
+# Archivos temporales
+*.tmp
+*.swp
+*.swo
+*~
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backups
+*.bak
+backup/

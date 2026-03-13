@@ -1,0 +1,22 @@
+# Plugins esenciales de Jenkins
+configuration-as-code:latest
+job-dsl:latest
+workflow-aggregator:latest
+git:latest
+github:latest
+pipeline-stage-view:latest
+blueocean:latest
+
+# Plugins para monitoreo y métricas
+prometheus:latest
+opentelemetry:latest
+
+# Plugins para gestión de nodos
+ssh-slaves:latest
+matrix-auth:latest
+
+# Plugins adicionales útiles
+timestamper:latest
+ws-cleanup:latest
+build-timeout:latest
+credentials-binding:latest
